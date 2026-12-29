@@ -23,15 +23,26 @@ def page_geometry(tensor, page_bytes: int) -> LayerPageGeometry:
     if page_bytes <= 0 or page_bytes % 4096 or size % page_bytes:
         raise DirectAdmissionError("layer page and storage must be 4KiB aligned")
     blocks = size // page_bytes
-    if len(shape) not in (3, 4) or blocks <= 0 or shape[0] <= 0:
+    if len(shape) not in (3, 4, 5) or blocks <= 0 or shape[0] <= 0:
         raise DirectAdmissionError(f"packed block-axis-0 KV layout required: {shape}")
     element = tensor.element_size()
     if len(shape) == 3:
         expected = (shape[1] * shape[2] * element, shape[2] * element, element)
-    else:
+    elif len(shape) == 4:
         # Logical [blocks, heads, tokens, packed_content], physical NHD.
         expected = (shape[1] * shape[2] * shape[3] * element,
                     shape[3] * element, shape[1] * shape[3] * element, element)
+    else:
+        # 5-D homogeneous per-layer pool: [blocks, kv_axis, block_size,
+        # num_kv_heads, head_dim] (K/V as a separate axis, block on axis 0).
+        # This is the per-entity slice of the 6-D cross-layer pool
+        # [blocks, layers, kv_axis, block_size, num_kv_heads, head_dim] with the
+        # layer axis removed, e.g. llama3 layerwise KV (1984, 2, 128, 8, 128).
+        # Physical order: head_dim -> num_kv_heads -> block_size -> kv_axis -> blocks.
+        expected = (shape[1] * shape[2] * shape[3] * shape[4] * element,
+                    shape[2] * shape[3] * shape[4] * element,
+                    shape[3] * shape[4] * element,
+                    shape[4] * element, element)
     if any(count > 1 and stride != required
            for count, stride, required in zip(shape, strides, expected)):
         raise DirectAdmissionError("layer page must have compact packed NHD bytes")
@@ -70,7 +81,16 @@ class TuttiLayerwiseDirectBackend(TuttiDirectBackend):
         if not isinstance(pool, dict) or len(pool) != num_layers:
             raise DirectAdmissionError("layerwise cache entity count mismatch")
         page_sizes = self._store._layer_page_bytes
-        if len(page_sizes) != num_layers or max(page_sizes) * blocks_per_chunk != segment_bytes:
+        if not page_sizes:
+            # Homogeneous per-layer pools (e.g. llama3 with layerwise KV) share a
+            # single physical page width derived from disk geometry. No per-entity
+            # page sizes were inferred (geometry.py only emits kv_layer_page_bytes
+            # for heterogeneous/replica layouts), so derive one uniform width.
+            if segment_bytes % blocks_per_chunk:
+                raise DirectAdmissionError(
+                    "homogeneous layer page does not divide segment_bytes")
+            page_sizes = (segment_bytes // blocks_per_chunk,) * num_layers
+        elif len(page_sizes) != num_layers or max(page_sizes) * blocks_per_chunk != segment_bytes:
             raise DirectAdmissionError("layerwise physical pages do not match disk geometry")
         tensors = tuple(pool.values())
         self._layer_tensors = tensors
