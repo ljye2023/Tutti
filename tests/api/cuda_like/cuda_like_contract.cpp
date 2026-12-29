@@ -491,8 +491,12 @@ static void test_profile_macro() {
     #error "Both TUTTI_USE_CUDA and TUTTI_USE_HOST defined — contract violation"
 #endif
 
-#if !defined(TUTTI_USE_CUDA) && !defined(TUTTI_USE_HOST)
-    #error "Neither TUTTI_USE_CUDA nor TUTTI_USE_HOST defined — contract violation"
+#if defined(TUTTI_USE_MACA) && defined(TUTTI_USE_MUSA)
+    #error "TUTTI_USE_MACA and TUTTI_USE_MUSA are mutually exclusive — contract violation"
+#endif
+
+#if !defined(TUTTI_USE_CUDA) && !defined(TUTTI_USE_HOST) && !defined(TUTTI_USE_MACA) && !defined(TUTTI_USE_MUSA)
+    #error "Neither TUTTI_USE_CUDA, TUTTI_USE_MACA, TUTTI_USE_MUSA, nor TUTTI_USE_HOST defined — contract violation"
 #endif
 
     // Report which profile is active.
@@ -502,6 +506,12 @@ static void test_profile_macro() {
 #elif defined(TUTTI_USE_HOST)
     printf("  active profile: HOST (TUTTI_USE_HOST=1)\n");
     CHECK(true, "exactly one profile macro defined (HOST)");
+#elif defined(TUTTI_USE_MACA)
+    printf("  active profile: MACA (TUTTI_USE_MACA=1)\n");
+    CHECK(true, "exactly one profile macro defined (MACA)");
+#elif defined(TUTTI_USE_MUSA)
+    printf("  active profile: MUSA (TUTTI_USE_MUSA=1)\n");
+    CHECK(true, "exactly one profile macro defined (MUSA)");
 #endif
 
     // Profile-specific assertions

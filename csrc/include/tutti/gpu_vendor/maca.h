@@ -56,6 +56,7 @@
 #define cudaMemcpyPeerAsync mcMemcpyPeerAsync
 #define cudaMemset mcMemset
 #define cudaMemsetAsync mcMemsetAsync
+#define cudaPeekAtLastError mcPeekAtLastError
 #define cudaMemoryTypeDevice mcMemoryTypeDevice
 #define cudaMemoryTypeHost mcMemoryTypeHost
 #define cudaMemoryTypeUnregistered mcMemoryTypeUnregistered
@@ -71,6 +72,7 @@
 #define cudaStreamSynchronize mcStreamSynchronize
 #define cudaStream_t mcStream_t
 #define cudaStreamWaitEvent mcStreamWaitEvent
+#define cudaLaunchHostFunc mcLaunchHostFunc
 #define cudaDeviceCanAccessPeer mcDeviceCanAccessPeer
 #define cudaDeviceEnablePeerAccess mcDeviceEnablePeerAccess
 #define cudaDeviceGetPCIBusId mcDeviceGetPCIBusId
@@ -99,6 +101,9 @@
 #define cudaStreamDefault mcStreamDefault
 #define cudaDeviceProp _mcDeviceProp_t
 #define cudaGetDeviceProperties mcGetDeviceProperties
+#define cudaErrorInvalidValue mcErrorInvalidValue
+#define cudaErrorNotSupported mcErrorNotSupported
+
 // ---------------------------------------------------------------------------
 // Templated wrappers that MACA's cu-bridge provides as functions (not macros)
 // ---------------------------------------------------------------------------

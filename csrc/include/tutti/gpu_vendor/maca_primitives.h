@@ -61,3 +61,4 @@
 #define TUTTI_NANOSLEEP(ns)       __nanosleep((ns))
 #define TUTTI_CLOCK              clock()
 #define TUTTI_CLOCK64            clock64()
+#define TUTTI_GLOBALTIMER_NS()   clock64()

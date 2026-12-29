@@ -18,8 +18,11 @@ int main() {
 #if defined(TUTTI_USE_CUDA) && defined(TUTTI_USE_HOST)
 #error "Both TUTTI_USE_CUDA and TUTTI_USE_HOST are defined"
 #endif
-#if !defined(TUTTI_USE_CUDA) && !defined(TUTTI_USE_HOST)
-#error "Neither TUTTI_USE_CUDA nor TUTTI_USE_HOST is defined"
+#if defined(TUTTI_USE_MACA) && defined(TUTTI_USE_MUSA)
+#error "TUTTI_USE_MACA and TUTTI_USE_MUSA are mutually exclusive"
+#endif
+#if !defined(TUTTI_USE_CUDA) && !defined(TUTTI_USE_HOST) && !defined(TUTTI_USE_MACA) && !defined(TUTTI_USE_MUSA)
+#error "Neither TUTTI_USE_CUDA, TUTTI_USE_MACA, TUTTI_USE_MUSA, nor TUTTI_USE_HOST is defined"
 #endif
     // HOST profile: only TUTTI_USE_HOST is set (TUTTI_USE_CUDA is absent)
     // CUDA profile: only TUTTI_USE_CUDA is set (TUTTI_USE_HOST is absent)
