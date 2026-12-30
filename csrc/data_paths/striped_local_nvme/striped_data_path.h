@@ -387,6 +387,11 @@ protected:
     std::vector<DeviceDescriptor> device_descs_;
     std::vector<DeviceSlot> devices_;
     std::uint32_t cuda_device_ = 0;
+    // Owned by a subclass (StripedAsyncDataPath); nullptr means the completion
+    // status D2H uses the blocking cudaMemcpy on the implicit default stream.
+    // Non-null selects a dedicated non-blocking stream so the readback does
+    // not serialize with unrelated default-stream work.
+    void* completion_d2h_stream_ = nullptr;  // cudaStream_t
     std::uint64_t mdts_override_ = 0;
     std::uint64_t effective_mdts_bytes_ = 0;
     std::uint32_t cq_poll_budget_ = 0;

@@ -171,6 +171,15 @@ Status StripedAsyncDataPath::create_tables_() {
     if (!st.ok()) return st;
     fallback_stream_ = s;
 
+    // Completion status readback runs on its own non-blocking stream. A
+    // blocking cudaMemcpy would execute on the legacy default stream and wait
+    // for (and stall) every other default-stream operation.
+    cudaStream_t mplane = nullptr;
+    if (st.ok()) st = cuda_status(cudaStreamCreateWithFlags(&mplane, cudaStreamNonBlocking),
+                                  "completion status stream");
+    if (!st.ok()) return st;
+    completion_d2h_stream_ = mplane;
+
     std::uint32_t* finished_host_dev = nullptr;
     std::uint32_t* timed_out_dev = nullptr;
     st = cuda_status(cudaHostGetDevicePointer(reinterpret_cast<void**>(&finished_host_dev), h_finished_, 0),
@@ -203,6 +212,13 @@ void StripedAsyncDataPath::destroy_tables_() {
         cudaStreamSynchronize(static_cast<cudaStream_t>(fallback_stream_));
         cudaStreamDestroy(static_cast<cudaStream_t>(fallback_stream_));
         fallback_stream_ = nullptr;
+    }
+    // Retire the status stream before the slot/status pools it references are
+    // freed; a copy may still be in flight if a caller is tearing down.
+    if (completion_d2h_stream_) {
+        cudaStreamSynchronize(static_cast<cudaStream_t>(completion_d2h_stream_));
+        cudaStreamDestroy(static_cast<cudaStream_t>(completion_d2h_stream_));
+        completion_d2h_stream_ = nullptr;
     }
     if (d_cid_owner_) cudaFree(d_cid_owner_);
     if (d_slots_) cudaFree(d_slots_);

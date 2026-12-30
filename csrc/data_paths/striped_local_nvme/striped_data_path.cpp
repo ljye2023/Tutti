@@ -2008,9 +2008,23 @@ void StripedDataPath::aggregate_completion_status_(OpEntry& op) {
     }
 
     std::vector<EntryCompletionStatus> h_status(op.entry_count);
-    cudaError_t ce = cudaMemcpy(h_status.data(), op.d_status,
-                               op.entry_count * sizeof(EntryCompletionStatus),
-                               cudaMemcpyDeviceToHost);
+    const std::size_t status_bytes =
+        op.entry_count * sizeof(EntryCompletionStatus);
+    cudaError_t ce;
+    if (completion_d2h_stream_) {
+        // Async DataPaths keep the readback off the legacy default stream:
+        // a blocking cudaMemcpy would wait for (and stall) unrelated
+        // default-stream work. The copy is still awaited before returning,
+        // so the op remains fully retire-able and d_status is never reused
+        // while this read is in flight.
+        const auto status_stream = static_cast<cudaStream_t>(completion_d2h_stream_);
+        ce = cudaMemcpyAsync(h_status.data(), op.d_status, status_bytes,
+                             cudaMemcpyDeviceToHost, status_stream);
+        if (ce == cudaSuccess) ce = cudaStreamSynchronize(status_stream);
+    } else {
+        ce = cudaMemcpy(h_status.data(), op.d_status, status_bytes,
+                        cudaMemcpyDeviceToHost);
+    }
     if (ce != cudaSuccess) {
         cudaGetLastError();
         op.state = IoState::FAILED;
