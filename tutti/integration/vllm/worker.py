@@ -1681,7 +1681,22 @@ class WorkerImpl:
         # prefill feeder for this step.  Open a private feeder window for the
         # detached read; otherwise the read service correctly (but forever)
         # waits for a foreground compute callback that cannot arrive.
-        if self._async_queue:
+        #
+        # The window must be reopened for in-flight plans too, not only for a
+        # newly queued request.  Every step calls begin_prefill_feeder(
+        # prefill_work); while all remaining requests are parked in
+        # WAITING_FOR_REMOTE_KVS no step has prefill work, so the window is
+        # closed again on every tick.  A detached plan submits one layer per
+        # service turn and each submission passes the
+        # _background_read_allowed(detached=True) gate, so once the window
+        # stays closed the plans park with needs_poll() == False, the feeder
+        # sleeps with timeout=None, plan.poll() never returns and the
+        # scheduler defers those requests forever (engine busy-loop
+        # livelock; see docs/REPRO_WAITING_KVS.md).  Without in-flight plans
+        # in the reopen condition this only surfaces at the run tail, where
+        # neither a new async arrival nor a foreground prefill step will ever
+        # arrive again.
+        if self._async_prefetch_inflight():
             begin_feeder = getattr(self._engine, "begin_prefill_feeder", None)
             feeder_open = bool(getattr(self._engine, "_prefill_feeder_open", False))
             # A previous foreground step may leave the feeder open with a

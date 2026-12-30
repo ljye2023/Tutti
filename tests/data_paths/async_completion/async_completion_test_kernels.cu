@@ -77,6 +77,97 @@ __global__ void drain_queue(Tables tables, padded_struct* tickets, padded_struct
         ids[7].val.load() == 0 && ids[9].val.load() == 0;
 }
 
+// Regression for the SQ-head wrap bug (2026-12-13): the controller reports
+// SQHD modulo 65536, but the ring is qs entries deep (module: 1024). A drain
+// that advanced tickets toward the raw 16-bit SQHD would over-advance the
+// submission-queue tickets and deadlock a submit spin. Here the queue is 8
+// entries; the single record reports SQHD = 0x0401 (1025), i.e. only ONE
+// position has been consumed past head, but 0x0401 & 7 == 1. The old code
+// walked from loc 0 toward 1025, bumping every ticket; the fix bumps exactly
+// one (position 0) and lands sq.head at 1.
+__global__ void prepare_shallow_queue(QueuePair* pair, padded_struct* tickets,
+                                      padded_struct* ids, nvm_cpl_t* records,
+                                      std::uint32_t* doorbell, Tables tables,
+                                      EntryStatus* status) {
+    pair->sq.qs = pair->cq.qs = 8;
+    pair->sq.qs_minus_1 = pair->cq.qs_minus_1 = 7;
+    pair->sq.qs_log2 = pair->cq.qs_log2 = 3;
+    pair->sq.tickets = tickets;
+    pair->sq.cid = ids;
+    pair->cq.vaddr = records;
+    pair->cq.db = doorbell;
+    pair->sq.head.store(0);
+    pair->cq.head.store(0);
+    pair->cq.head_lock.store(0);
+    ids[5].val.store(1);
+    tables.slots[0] = {status, 1, 77};
+    tables.cid_owner[5] = aio::pack_owner(0, 77, 0);
+    // qs_log2 = 3 so position 0 expects phase (~(0>>3))&1 = 1.
+    records[0].dword[2] = 0x0401u;            // raw SQHD: 1025 & 0xffff
+    records[0].dword[3] = (1u << 16) | 5;     // phase 1, cid 5
+}
+
+__global__ void drain_shallow_queue(Tables tables, padded_struct* tickets,
+                                    padded_struct* ids, std::uint32_t* doorbell,
+                                    std::uint32_t* result) {
+    const auto n = aio::drain_completions(tables, 0, 8);
+    result[0] = n == 1 &&
+        tables.slots[0].pending_entries == 0 &&
+        tables.finished_batch_id[0] == 77 &&
+        tables.queues[0]->cq.head.load() == 1 &&
+        // Exactly one SQ position freed -- not (0x0401 & 7)+... positions.
+        tables.queues[0]->sq.head.load() == 1 &&
+        tickets[0].val.load() == 1 &&
+        tickets[1].val.load() == 0 && tickets[2].val.load() == 0 &&
+        tickets[7].val.load() == 0 &&
+        ids[5].val.load() == 0;
+}
+
+void test_sq_head_wrap_regression() {
+    QueuePair* pair;
+    QueuePair** queues;
+    padded_struct *tickets, *ids;
+    nvm_cpl_t* records;
+    Slot* slots;
+    EntryStatus* status;
+    unsigned long long* owners;
+    std::uint32_t *finished, *mirror, *doorbell, *result;
+    check(cudaMalloc(&pair, sizeof(QueuePair)));
+    check(cudaMalloc(&queues, sizeof(QueuePair*)));
+    check(cudaMalloc(&tickets, 8 * sizeof(padded_struct)));
+    check(cudaMalloc(&ids, aio::kCidSpace * sizeof(padded_struct)));
+    check(cudaMalloc(&records, 8 * sizeof(nvm_cpl_t)));
+    check(cudaMalloc(&slots, sizeof(Slot)));
+    check(cudaMalloc(&status, sizeof(EntryStatus)));
+    check(cudaMalloc(&owners, aio::kCidSpace * sizeof(unsigned long long)));
+    check(cudaMalloc(&finished, sizeof(std::uint32_t)));
+    check(cudaMalloc(&mirror, sizeof(std::uint32_t)));
+    check(cudaMalloc(&doorbell, sizeof(std::uint32_t)));
+    check(cudaMalloc(&result, sizeof(std::uint32_t)));
+    check(cudaMemset(pair, 0, sizeof(QueuePair)));
+    check(cudaMemset(tickets, 0, 8 * sizeof(padded_struct)));
+    check(cudaMemset(records, 0, 8 * sizeof(nvm_cpl_t)));
+    check(cudaMemcpy(queues, &pair, sizeof(pair), cudaMemcpyHostToDevice));
+    Tables tables;
+    tables.slots = slots;
+    tables.finished_batch_id = finished;
+    tables.finished_batch_id_host = mirror;
+    tables.cid_owner = owners;
+    tables.queues = queues;
+    tables.num_queues = 1;
+    tables.num_slots = 1;
+    prepare_shallow_queue<<<1, 1>>>(pair, tickets, ids, records, doorbell, tables, status);
+    drain_shallow_queue<<<1, 1>>>(tables, tickets, ids, doorbell, result);
+    std::uint32_t ok = 0;
+    check(cudaMemcpy(&ok, result, sizeof(ok), cudaMemcpyDeviceToHost));
+    if (!ok) throw std::runtime_error("SQ-head wrap regression: tickets over-advanced");
+    check(cudaFree(pair)); check(cudaFree(queues));
+    check(cudaFree(tickets)); check(cudaFree(ids)); check(cudaFree(records));
+    check(cudaFree(slots)); check(cudaFree(status)); check(cudaFree(owners));
+    check(cudaFree(finished)); check(cudaFree(mirror)); check(cudaFree(doorbell));
+    check(cudaFree(result));
+}
+
 void test_synthetic_completion_queue() {
     QueuePair* pair;
     QueuePair** queues;

@@ -18,6 +18,7 @@ using Tables = data_paths::local_nvme::async_io::CompletionTables;
 void publish_test_completion(Tables tables, std::uint32_t slot, unsigned long long delay_ns,
                              cudaStream_t stream);
 void test_synthetic_completion_queue();
+void test_sq_head_wrap_regression();
 void gate_test_stream(const std::uint32_t* release, cudaStream_t stream);
 
 struct StreamGate {
@@ -249,6 +250,7 @@ int main() {
     CUDA_CHECK(cudaStreamCreateWithFlags(&a, cudaStreamNonBlocking));
     CUDA_CHECK(cudaStreamCreateWithFlags(&b, cudaStreamNonBlocking));
     test_synthetic_completion_queue();
+    test_sq_head_wrap_regression();
     test_timeout_and_wait_retirement(submit, producer, a, b);
     test_submit_and_wait_fence_recovery(submit, producer, a);
     test_wait_list_groups(submit, producer, a);

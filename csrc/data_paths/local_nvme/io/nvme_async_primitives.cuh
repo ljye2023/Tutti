@@ -152,11 +152,23 @@ TUTTI_DEVICE inline std::uint32_t drain_completions(const CompletionTables& t,
     if (n != 0) {
         // Free the submission-queue positions the controller has consumed
         // (same bookkeeping as move_head_cq: one ticket round per position).
+        //
+        // SQHD (`dw2 & 0xffff`) is the controller's raw 16-bit counter, not a
+        // ring index: walking `for (loc != last_sq_head)` only matches when the
+        // queue is 65536 deep. With io_queue_depth == 1024 an off-boundary
+        // SQHD ran thousands of phantom rounds and bumped tickets[] for
+        // positions the controller had NOT consumed, so a submit thread spun
+        // forever on a ticket it could never observe and the queue deadlocked
+        // (2026-12-11 c600a hang). Both counters agree modulo 65536 and the
+        // true delta is at most qs-1, so the masked subtraction recovers it.
+        // No clamp against sq.tail: tail is advanced by another thread and may
+        // lag this drain by a few positions, which must not leak tickets.
         const std::uint32_t cur_sq_head = sq->head.load(cuda::memory_order_relaxed);
-        std::uint32_t loc = cur_sq_head & sq->qs_minus_1;
-        std::uint32_t moved = 0;
-        for (; loc != last_sq_head; ++moved, loc = (loc + 1) & sq->qs_minus_1) {
-            sq->tickets[loc].val.fetch_add(1, cuda::memory_order_relaxed);
+        const std::uint32_t moved = (last_sq_head - cur_sq_head) & sq->qs_minus_1;
+        const std::uint32_t sq_head_mod = cur_sq_head & sq->qs_minus_1;
+        for (std::uint32_t i = 0; i < moved; ++i) {
+            sq->tickets[(sq_head_mod + i) & sq->qs_minus_1].val.fetch_add(
+                1, cuda::memory_order_relaxed);
         }
         if (moved != 0) sq->head.fetch_add(moved, cuda::memory_order_acq_rel);
 
