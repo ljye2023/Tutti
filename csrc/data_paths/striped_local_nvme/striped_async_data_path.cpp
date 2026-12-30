@@ -135,7 +135,11 @@ Status StripedAsyncDataPath::create_tables_() {
         queues.size() * static_cast<std::size_t>(async_io::kCidSpace) * sizeof(unsigned long long);
     Status st = cuda_status(cudaMalloc(&d_cid_owner_, owner_bytes), "cid_owner");
     if (st.ok()) st = cuda_status(cudaMemset(d_cid_owner_, 0xff, owner_bytes), "cid_owner init");
-    if (st.ok()) st = cuda_status(cudaMalloc(&d_slots_, num_slots * sizeof(SlotState)), "slots");
+    #if defined(TUTTI_USE_MACA)
+        if (st.ok()) st = cuda_status(mcExtMallocWithFlags((void **)&d_slots_, num_slots * sizeof(SlotState), mcDeviceMallocWriteCoherence), "slots");
+    #else
+        if (st.ok()) st = cuda_status(cudaMalloc(&d_slots_, num_slots * sizeof(SlotState)), "slots");
+    #endif
     if (st.ok()) st = cuda_status(cudaMemset(d_slots_, 0, num_slots * sizeof(SlotState)), "slots init");
     if (st.ok()) st = cuda_status(cudaMalloc(&d_finished_, num_slots * sizeof(std::uint32_t)), "finished");
     if (st.ok()) st = cuda_status(cudaMemset(d_finished_, 0, num_slots * sizeof(std::uint32_t)), "finished init");

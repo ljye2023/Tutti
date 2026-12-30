@@ -192,9 +192,16 @@ TUTTI_DEVICE inline void sq_enqueue_or_drain(const CompletionTables& t,
     const std::uint64_t id = get_id(ticket, sq->qs_log2);
 
     unsigned int ns = 8;
+    unsigned int j = 0;
     while (sq->tickets[pos].val.load(cuda::memory_order_acquire) != id) {
         drain_completions(t, queue_index, 64);
         backoff(ns);
+#if defined(TUTTI_USE_MACA)
+         j++;
+         if (ns >= 256 && j % 100 == 0) {
+            __threadfence_system();
+         }
+#endif
     }
 
     copy_type* queue_loc = (copy_type*)(((nvm_cmd_t*)sq->vaddr) + pos);
@@ -204,6 +211,7 @@ TUTTI_DEVICE inline void sq_enqueue_or_drain(const CompletionTables& t,
     sq->tail_mark[pos].val.store(LOCKED, cuda::memory_order_release);
 
     ns = 8;
+    j = 0;
     bool cont = sq->tail_mark[pos].val.load(cuda::memory_order_relaxed) == LOCKED;
     while (cont) {
         bool busy = sq->tail_lock.load(cuda::memory_order_relaxed) == LOCKED;
@@ -225,6 +233,12 @@ TUTTI_DEVICE inline void sq_enqueue_or_drain(const CompletionTables& t,
             // The tail cannot pass the controller's head: free positions.
             drain_completions(t, queue_index, 64);
             backoff(ns);
+            #if defined(TUTTI_USE_MACA)
+                    j++;
+                    if (ns >= 256 && j % 100 == 0) {
+                        __threadfence_system();
+                    }
+            #endif
         }
     }
     sq->tickets[pos].val.fetch_add(1, cuda::memory_order_acq_rel);

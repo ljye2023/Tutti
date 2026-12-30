@@ -47,7 +47,7 @@ struct EntryCompletionStatus {
 // wastes no lanes. On a device whose SMs are all held by a full-device GEMM,
 // 8 one-warp blocks and 1 block of 256 threads cost that GEMM the same
 // (any resident IO block forces it into a second wave).
-constexpr std::uint32_t kSubmitBlockThreads = 32;
+constexpr std::uint32_t kSubmitBlockThreads = 64;
 
 } // namespace tutti::data_paths::local_nvme
 

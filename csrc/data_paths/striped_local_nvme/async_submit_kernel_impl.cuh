@@ -62,6 +62,7 @@ void wait_batches_kernel(CompletionTables tables, WaitList list,
     const unsigned long long start = TUTTI_GLOBALTIMER_NS();
     unsigned int ns = 32;
     bool timeout_reported = false;
+    unsigned int j = 0;
     for (;;) {
         for (std::uint32_t q = lane; q < tables.num_queues; q += 32) {
             async_io::drain_completions(tables, q, 256);
@@ -72,6 +73,12 @@ void wait_batches_kernel(CompletionTables tables, WaitList list,
                        &tables.finished_batch_id[list.slot[lane]]) == list.batch_id[lane];
         }
         if (__all_sync(0xffffffffu, done)) return;
+#if defined(TUTTI_USE_MACA)
+         if (j % 1000 == 0) {
+            __threadfence_system();
+         }
+         j++;
+#endif
         if (!timeout_reported && TUTTI_GLOBALTIMER_NS() - start > timeout_ns) {
             if (!done) {
                 __threadfence_system();

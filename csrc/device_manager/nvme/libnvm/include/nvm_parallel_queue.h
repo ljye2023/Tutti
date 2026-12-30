@@ -469,6 +469,7 @@ uint32_t cq_poll_bounded(nvm_queue_t* cq, uint16_t search_cid,
 {
     unsigned int ns = 8;
     uint32_t polls = 0;
+     uint64_t j = 0; // j/4 ms
 
     while (polls < max_polls) {
         uint32_t head = cq->head.load(cuda::memory_order_relaxed);
@@ -493,7 +494,10 @@ uint32_t cq_poll_bounded(nvm_queue_t* cq, uint16_t search_cid,
          }
 #endif
 #if defined(TUTTI_USE_MACA)
-        __threadfence_system();
+         j++;
+         if (ns >= 256 && j % 100 == 0) {
+            __threadfence_system();
+         }
 #endif
     }
     return NVM_CQ_TIMEOUT;
