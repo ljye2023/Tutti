@@ -2111,8 +2111,13 @@ class KVEngine:
 
     def advance_prefill_feeder(self, callback: int) -> None:
         with self._prefill_submit_lock:
-            if self._prefill_feeder_open:
-                self._prefill_feeder_callback = max(self._prefill_feeder_callback, callback)
+            if (not self._prefill_feeder_open
+                    or callback <= self._prefill_feeder_callback):
+                # 状态未变化（feeder 已关闭、或 callback 水位不再前进）：
+                # 无需唤醒读服务。decode 步 feeder 关闭期间每层都会带同值
+                # callback 进来，原实现空 notify 读线程每层一次；这里省掉。
+                return
+            self._prefill_feeder_callback = callback
         self._wake_read_service()
 
     def finish_prefill_feeder(self) -> None:
